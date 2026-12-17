@@ -79,7 +79,6 @@ export default tseslint.config(
       'target/**',
       'node_modules/**',
       'src-tauri/**',
-      'legacy/**',
       'assets/**',
       'scripts/**',
       'scratch/**',

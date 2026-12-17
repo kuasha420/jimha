@@ -77,7 +77,7 @@ agyis sync                                     # Bi-directional telemetry synchr
 - **Frontend / Desktop UI (`typescript` / `desktop_gui` / `frontend`)**: TypeScript 6, Svelte 5 Runes, Pixi.js v8, Vite 8, Vitest 5 (`happy-dom`) in `src/`.
 - **Native Desktop Backend & Audio/Input (`rust` / `audio` / `desktop_gui`)**: Rust (Edition 2021), Tauri v2, `rodio`, `gilrs`, and Wayland/KWin kiosk integration in `src-tauri/`.
 - **Systems, Packaging & Automation (`systems` / `shell`)**: Bash scripts in `scripts/`, Arch `PKGBUILD`, Flatpak (`org.purrfect.jimha.yml`), and XDG desktop/metainfo files.
-- **Historical Archive**: `legacy/python_prototype/` is archival reference only — **not** an active Python runtime stack.
+- **Historical Archive**: The v1 Python prototype is archived in git ref `archive/python-prototype` (and removed from `main`) — **not** an active Python runtime stack.
 
 ### Full Multi-Stack Verification Commands
 

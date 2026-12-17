@@ -1,6 +1,6 @@
 /**
  * RekkaBuffer: Arcade combo buffer tracking key sequences with timeout decay.
- * Reference: legacy/python_prototype/jimha/main.py (lines 154-197)
+ * Reference: archive/python-prototype:legacy/python_prototype/jimha/main.py (lines 154-197)
  */
 
 export const KONAMI_SEQUENCE: readonly string[] = [
