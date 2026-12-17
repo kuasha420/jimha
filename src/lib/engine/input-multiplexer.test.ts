@@ -183,24 +183,49 @@ describe('InputMultiplexer Unit & Contract Tests', () => {
   });
 
   it('attaches and detaches cleanly to DOM target without leaks', () => {
-    const mux = new InputMultiplexer();
+    const downIds: number[] = [];
+    const upIds: number[] = [];
+    const mux = new InputMultiplexer({
+      onPointerDown: (pt) => downIds.push(pt.id),
+      onPointerUp: (pt) => upIds.push(pt.id),
+    });
     const div = document.createElement('div');
-    const addSpy = vi.spyOn(div, 'addEventListener');
-    const removeSpy = vi.spyOn(div, 'removeEventListener');
+    const makePointerEvent = (type: string, pointerId: number, clientX: number, clientY: number) =>
+      Object.assign(new Event(type), {
+        pointerId,
+        clientX,
+        clientY,
+        pointerType: 'touch',
+      });
 
     expect(mux.getActiveCount()).toBe(0);
     mux.attach(div);
-    expect(addSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function));
-    expect(addSpy).toHaveBeenCalledWith('pointermove', expect.any(Function));
-    expect(addSpy).toHaveBeenCalledWith('pointerup', expect.any(Function));
-    expect(addSpy).toHaveBeenCalledWith('pointercancel', expect.any(Function));
+
+    div.dispatchEvent(makePointerEvent('pointerdown', 1, 50, 80));
+    expect(mux.getActiveCount()).toBe(1);
+    expect(mux.getActiveTouches()[0]).toMatchObject({ id: 1, x: 50, y: 80 });
+    expect(downIds).toEqual([1]);
+
+    div.dispatchEvent(makePointerEvent('pointermove', 1, 75, 95));
+    expect(mux.getActiveTouches()[0]).toMatchObject({ id: 1, x: 75, y: 95 });
+
+    div.dispatchEvent(makePointerEvent('pointercancel', 1, 75, 95));
+    expect(mux.getActiveCount()).toBe(0);
+    expect(upIds).toEqual([1]);
+
+    div.dispatchEvent(makePointerEvent('pointerdown', 2, 110, 120));
+    expect(mux.getActiveCount()).toBe(1);
+    div.dispatchEvent(makePointerEvent('pointerup', 2, 110, 120));
+    expect(mux.getActiveCount()).toBe(0);
+    expect(upIds).toEqual([1, 2]);
 
     mux.detach();
     expect(mux.getActiveCount()).toBe(0);
     expect(mux.getActiveTouches()).toEqual([]);
-    expect(removeSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function));
-    expect(removeSpy).toHaveBeenCalledWith('pointermove', expect.any(Function));
-    expect(removeSpy).toHaveBeenCalledWith('pointerup', expect.any(Function));
-    expect(removeSpy).toHaveBeenCalledWith('pointercancel', expect.any(Function));
+
+    // Detached DOM target must not invoke multiplexer handlers on subsequent events
+    div.dispatchEvent(makePointerEvent('pointerdown', 3, 10, 20));
+    expect(mux.getActiveCount()).toBe(0);
+    expect(downIds).toEqual([1, 2]);
   });
 });

@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { GamepadManager, isTauriEnvironment, type GamepadLike } from './gamepad';
+import {
+  GamepadManager,
+  isTauriEnvironment,
+  type GamepadButtonEvent,
+  type GamepadLike,
+} from './gamepad';
 import { RekkaBuffer, KONAMI_SEQUENCE } from './rekka';
 
 describe('GamepadManager Unit & Contract Tests', () => {
@@ -87,37 +92,31 @@ describe('GamepadManager Unit & Contract Tests', () => {
 
   it('translates analog stick deflection to virtual D-pad inputs', () => {
     const rekka = new RekkaBuffer(1.0);
-    const onButtonDown = vi.fn();
+    const downEvents: GamepadButtonEvent[] = [];
     const gm = new GamepadManager({
       rekkaBuffer: rekka,
-      onButtonDown,
+      onButtonDown: (event) => downEvents.push(event),
     });
 
     // Neutral stick
     gm.poll([createMockGamepad(0, [], [0, 0])]);
-    expect(onButtonDown).not.toHaveBeenCalled();
+    expect(downEvents).toHaveLength(0);
+    expect(gm.isVirtualAxisEngaged(0, 'UP')).toBe(false);
 
     // Deflect left stick upwards with axis 1 at -0.8
     gm.poll([createMockGamepad(0, [], [0, -0.8])]);
-    expect(onButtonDown).toHaveBeenCalledWith(
-      expect.objectContaining({
-        buttonId: 'UP',
-        pressed: true,
-      })
-    );
+    expect(gm.isVirtualAxisEngaged(0, 'UP')).toBe(true);
+    expect(downEvents[0]).toMatchObject({ buttonId: 'UP', pressed: true });
     expect(rekka.getTokens()).toEqual(['UP']);
 
     // Return to neutral
     gm.poll([createMockGamepad(0, [], [0, 0])]);
+    expect(gm.isVirtualAxisEngaged(0, 'UP')).toBe(false);
 
     // Deflect left stick rightwards with axis 0 at 0.9
     gm.poll([createMockGamepad(0, [], [0.9, 0])]);
-    expect(onButtonDown).toHaveBeenCalledWith(
-      expect.objectContaining({
-        buttonId: 'RIGHT',
-        pressed: true,
-      })
-    );
+    expect(gm.isVirtualAxisEngaged(0, 'RIGHT')).toBe(true);
+    expect(downEvents[1]).toMatchObject({ buttonId: 'RIGHT', pressed: true });
     expect(rekka.getTokens()).toEqual(['UP', 'RIGHT']);
   });
 
@@ -185,49 +184,60 @@ describe('GamepadManager Unit & Contract Tests', () => {
     it('verifies zero calls to navigator.getGamepads and window gamepad events in Tauri mode', () => {
       const originalInternals = (window as unknown as { __TAURI_INTERNALS__?: unknown })
         .__TAURI_INTERNALS__;
+      const originalGetGamepadsDescriptor = Object.getOwnPropertyDescriptor(
+        navigator,
+        'getGamepads'
+      );
       (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {};
 
       expect(isTauriEnvironment()).toBe(true);
 
-      const getGamepadsSpy = vi.fn();
+      let getGamepadsCalls = 0;
       Object.defineProperty(navigator, 'getGamepads', {
-        value: getGamepadsSpy,
+        value: () => {
+          getGamepadsCalls += 1;
+          return [createMockGamepad(0, [0])];
+        },
         configurable: true,
         writable: true,
       });
 
-      const addEventListenerSpy = vi.spyOn(window, 'addEventListener');
+      const connectedIndices: number[] = [];
+      const gm = new GamepadManager({
+        onConnected: (index) => connectedIndices.push(index),
+      });
 
-      const onConnected = vi.fn();
-      const onButtonDown = vi.fn();
-      const gm = new GamepadManager({ onConnected, onButtonDown });
+      try {
+        // In Tauri mode: attach, poll, and query connection state without browser Gamepad API
+        gm.attach(window);
+        gm.poll();
+        expect(gm.hasConnectedGamepad()).toBe(false);
+        expect(gm.getConnectedCount()).toBe(0);
+        expect(gm.isConnected(0)).toBe(false);
+        expect(getGamepadsCalls).toBe(0);
 
-      // In Tauri mode: attach, poll, hasConnectedGamepad
-      gm.attach(window);
-      gm.poll();
-      expect(gm.hasConnectedGamepad()).toBe(false);
+        // Browser gamepadconnected events must remain unattached in Tauri mode
+        window.dispatchEvent(
+          Object.assign(new Event('gamepadconnected'), {
+            gamepad: createMockGamepad(0, []),
+          })
+        );
+        expect(connectedIndices).toEqual([]);
 
-      // Verify zero browser Gamepad API calls
-      expect(getGamepadsSpy).not.toHaveBeenCalled();
-      expect(addEventListenerSpy).not.toHaveBeenCalledWith(
-        'gamepadconnected',
-        expect.any(Function)
-      );
-      expect(addEventListenerSpy).not.toHaveBeenCalledWith(
-        'gamepaddisconnected',
-        expect.any(Function)
-      );
-
-      gm.detach();
-
-      // Cleanup
-      if (originalInternals !== undefined) {
-        (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ =
-          originalInternals;
-      } else {
-        delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+        gm.detach();
+      } finally {
+        if (originalGetGamepadsDescriptor) {
+          Object.defineProperty(navigator, 'getGamepads', originalGetGamepadsDescriptor);
+        } else {
+          delete (navigator as unknown as { getGamepads?: unknown }).getGamepads;
+        }
+        if (originalInternals !== undefined) {
+          (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ =
+            originalInternals;
+        } else {
+          delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+        }
       }
-      addEventListenerSpy.mockRestore();
     });
 
     it('processes push events and snapshot sync with anti-mashing and resetState', () => {
